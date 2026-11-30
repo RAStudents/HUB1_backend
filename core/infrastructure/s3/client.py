@@ -7,6 +7,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from typing import BinaryIO
 from urllib.parse import quote
 
 from core.config import LOCAL_API_BASE_URL, LOCAL_HOST
@@ -194,21 +195,30 @@ class S3Client:
         file_path.write_bytes(data)
         return key
 
+    def open_remote_object(self, key: str) -> tuple[BinaryIO, int | None] | None:
+        """Open an S3 object for reading. The caller must close the returned body."""
+        key = self.validate_key(key)
+        if not self.is_remote:
+            raise RuntimeError("S3 object streams require remote storage")
+        try:
+            response = self._client.get_object(Bucket=self.bucket, Key=key)
+        except Exception as exc:
+            code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+            if code in {"NoSuchKey", "NotFound", "404"}:
+                return None
+            raise
+        return response["Body"], response.get("ContentLength")
+
     def get_bytes(self,
                   key: str,
                   max_bytes: int | None = None) -> bytes | None:
-        key = self.validate_key(key)
         if self.is_remote:
+            remote_object = self.open_remote_object(key)
+            if remote_object is None:
+                return None
+            body, size = remote_object
             try:
-                response = self._client.get_object(Bucket=self.bucket, Key=key)
-            except Exception as exc:
-                code = getattr(exc, "response", {}).get("Error", {}).get("Code")
-                if code in {"NoSuchKey", "NotFound", "404"}:
-                    return None
-                raise
-            body = response["Body"]
-            try:
-                if max_bytes is not None and response.get("ContentLength", 0) > max_bytes:
+                if max_bytes is not None and size is not None and size > max_bytes:
                     raise ValueError("Изображение превышает ограничение 25 МиБ")
                 data = body.read() if max_bytes is None else body.read(max_bytes + 1)
                 if max_bytes is not None and len(data) > max_bytes:
