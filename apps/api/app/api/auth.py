@@ -97,14 +97,15 @@ def _profile_with_avatar(profile: dict[str, Any],
                          user_id: int,
                          request: Request,
                          s3: S3Client) -> dict[str, Any]:
-    avatar_bytes = s3.get_bytes(user_avatar_key(user_id))
+    avatar_key = user_avatar_key(user_id)
+    avatar_bytes = s3.get_bytes(avatar_key)
     avatar_url = None
     if avatar_bytes:
-        version = hashlib.sha256(avatar_bytes).hexdigest()[:12]
-        avatar_url = (
-            f"{s3.get_presigned_url(user_avatar_key(user_id), base_url=str(request.base_url))}"
-            f"&v={version}"
-        )
+        avatar_url = s3.get_presigned_url(avatar_key, base_url=str(request.base_url))
+        if not s3.is_remote:
+            # Adding a query parameter would invalidate the S3 signature.
+            version = hashlib.sha256(avatar_bytes).hexdigest()[:12]
+            avatar_url = f"{avatar_url}&v={version}"
     return {**profile, "avatar_url": avatar_url}
 
 

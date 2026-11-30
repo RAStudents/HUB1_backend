@@ -1,12 +1,12 @@
 # apps/api/app/api/export.py
 
-import logging
-from io import BytesIO
+from typing import BinaryIO
 from urllib.parse import quote
 from acmenra_cv import TaskType
 
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from starlette.types import Receive, Scope, Send
 
 from apps.api.app.deps import (
     DatasetId,
@@ -26,9 +26,6 @@ from core.infrastructure.s3.keys import dataset_storage_prefix, dataset_storage_
 from apps.api.app.deps import require_dataset_role
 
 
-logger = logging.getLogger(__name__)
-
-
 router = APIRouter(prefix="/datasets/{dataset_id}/exports",
                    tags=["export"])
 
@@ -36,6 +33,19 @@ router = APIRouter(prefix="/datasets/{dataset_id}/exports",
 def _normalize_split(split: str | None) -> str:
     normalized = (split or "train").lower()
     return "val" if normalized == "valid" else normalized
+
+
+class _ExportStreamResponse(StreamingResponse):
+    def __init__(self, body: BinaryIO, headers: dict[str, str]):
+        self._body = body
+        chunks = iter(lambda: body.read(1024 * 1024), b"")
+        super().__init__(chunks, media_type="application/zip", headers=headers)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._body.close()
 
 
 @router.post("", response_model=ExportStatusDTO, status_code=status.HTTP_202_ACCEPTED)
@@ -201,12 +211,28 @@ def download_export(dataset_id: DatasetId,
 
     if record.s3_key not in {export_zip_key(prefix, export_id) for prefix in dataset_storage_prefixes(dataset)}:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Архив экспорта не найден")
+
+    filename = dataset.name.strip().replace("/", "_").replace("\\", "_") or f"dataset_{dataset_id}"
+    encoded_filename = quote(f"{filename}.zip", safe="")
+    headers = {
+        "Content-Disposition": (
+            f'attachment; filename="dataset_{dataset_id}.zip"; '
+            f"filename*=UTF-8''{encoded_filename}"
+        ),
+        "X-Content-Type-Options": "nosniff",
+    }
     if s3.is_remote:
         try:
-            url = s3.get_presigned_url(record.s3_key, expires_in=300)
+            remote_object = s3.open_remote_object(record.s3_key)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Архив экспорта не найден") from exc
-        return RedirectResponse(url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+        if remote_object is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Архив экспорта не найден в хранилище")
+        body, size = remote_object
+        if size is not None:
+            headers["Content-Length"] = str(size)
+        return _ExportStreamResponse(body, headers)
+
     try:
         zip_path = s3.safe_path(record.s3_key)
     except ValueError as exc:
@@ -214,16 +240,4 @@ def download_export(dataset_id: DatasetId,
     if not zip_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Архив экспорта не найден в хранилище")
 
-    filename = dataset.name.strip().replace("/", "_").replace("\\", "_") or f"dataset_{dataset_id}"
-    encoded_filename = quote(f"{filename}.zip", safe="")
-    return FileResponse(
-        zip_path,
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="dataset_{dataset_id}.zip"; '
-                f"filename*=UTF-8''{encoded_filename}"
-            ),
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return FileResponse(zip_path, media_type="application/zip", headers=headers)
