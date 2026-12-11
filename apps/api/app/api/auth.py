@@ -12,6 +12,7 @@ from typing import Any
 from urllib.parse import quote
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from anyio.to_thread import run_sync
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -217,7 +218,7 @@ async def upload_avatar(request: Request,
             detail="Размер аватара не должен превышать 5 МБ",
         )
     try:
-        avatar = _normalize_avatar(content)
+        avatar = await run_sync(_normalize_avatar, content)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=client_error(exc))
 
@@ -306,11 +307,13 @@ def yandex_login():
 @router.get("/yandex/callback", summary="Колбэк Яндекс OAuth")
 async def yandex_callback(code: str,
                           state: str,
+                          request: Request,
                           service: AuthService = Depends(get_auth_service)):
+    _limit(f"yandex:{_client_ip(request)}")
     _require_yandex_configured()
     _check_yandex_state(state)
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=10.0) as client:
         token_resp = await client.post(
             "https://oauth.yandex.ru/token",
             data={
