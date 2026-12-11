@@ -31,7 +31,8 @@ def allowed_bases() -> set[str]:
         for item in os.getenv("CORS_ORIGINS", "").split(",")
         if item.strip()
     ]
-    bases = set(_DEFAULT_ORIGINS)
+    prod = os.getenv("HUB_ENV", "dev").strip().lower() in {"prod", "production"}
+    bases = set() if prod else set(_DEFAULT_ORIGINS)
     bases.update(origins)
     if configured:
         bases.add(configured)

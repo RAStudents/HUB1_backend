@@ -3,14 +3,14 @@
 import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
-
+from pydantic import BaseModel, Field, field_validator, ConfigDict
 
 MemberRole = Literal["owner", "labeler", "observer"]
 AssignableMemberRole = Literal["labeler", "observer"]
 
 
 class AddDatasetMemberDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=255)
     role: AssignableMemberRole
 
@@ -27,6 +27,7 @@ class AddDatasetMemberDTO(BaseModel):
 
 
 class UpdateDatasetMemberRoleDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     role: AssignableMemberRole
 
 

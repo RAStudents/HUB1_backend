@@ -3,7 +3,7 @@
 import logging
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from apps.api.app.schemas.annotation import AnnotationItemDTO
 
@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class UploadUrlRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     filename: str
     split: str = "train"
     content_type: str = "image/jpeg"
@@ -28,6 +29,7 @@ class UploadUrlResponse(BaseModel):
 
 
 class CompleteUploadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     upload_key: str
     split: str = "train"
 
@@ -69,4 +71,5 @@ class SampleEditorDTO(BaseModel):
 
 
 class SampleSplitUpdateDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     split: str

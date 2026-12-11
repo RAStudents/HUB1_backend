@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional
 from acmenra_cv import TaskType
 from collections import Counter
-
+from anyio.to_thread import run_sync
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 
 from apps.api.app.deps import (
@@ -367,7 +367,9 @@ async def upload_samples(request: Request,
                     detail=f"Изображение {filename} превышает ограничение 25 МБ",
                 )
             with scratch_file(suffix=Path(filename).suffix, data=content) as source_path:
-                image_bytes, normalized_name, content_type = normalize_image_file(source_path)
+                image_bytes, normalized_name, content_type = await run_sync(
+                    normalize_image_file, source_path
+                )
             stem = Path(normalized_name).stem
             if stem in incoming_stems or sample_repo.list_by_stem(dataset_id, split_name, stem):
                 raise HTTPException(
@@ -376,10 +378,11 @@ async def upload_samples(request: Request,
                 )
             incoming_stems.add(stem)
             with scratch_file(suffix=Path(normalized_name).suffix, data=image_bytes) as normalized_path:
-                thumb_bytes = render_thumbnail_bytes(
-                    image_path=normalized_path,
-                    instances=[],
-                    task=TaskType(dataset.task),
+                thumb_bytes = await run_sync(
+                    render_thumbnail_bytes,
+                    normalized_path,
+                    [],
+                    TaskType(dataset.task),
                 )
             prepared.append((stem, normalized_name, content_type, image_bytes, thumb_bytes))
     except HTTPException:

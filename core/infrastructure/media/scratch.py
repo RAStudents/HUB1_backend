@@ -102,6 +102,12 @@ def extract_zip_safely(zip_bytes_or_path: bytes | Path,
             mode = (member.external_attr >> 16) & 0o170000
             if mode not in {0, 0o040000, 0o100000}:
                 raise ValueError("Специальные файлы в архиве запрещены")
+            if (
+                member.file_size > 1024 * 1024
+                and member.compress_size > 0
+                and member.file_size / member.compress_size > 100
+            ):
+                raise ValueError("Подозрительная степень сжатия в архиве")
             total += member.file_size
             if total > MAX_ZIP_BYTES:
                 raise ValueError("Архив слишком большой")

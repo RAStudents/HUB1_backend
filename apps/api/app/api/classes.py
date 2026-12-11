@@ -2,7 +2,7 @@
 
 import logging
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 from apps.api.app.deps import (
     DatasetId,
@@ -22,6 +22,7 @@ router = APIRouter(
 
 
 class ClassNameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid") # TODO nove to schemes
     name: str = Field(min_length=1, max_length=255)
 
 

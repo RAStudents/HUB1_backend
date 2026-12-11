@@ -2,8 +2,7 @@
 
 import logging
 from typing import Literal, Optional
-from pydantic import BaseModel
-
+from pydantic import BaseModel, ConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +19,7 @@ class ExportStatusDTO(BaseModel):
 
 
 class ExportRequestDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     class_ids: list[int] | None = None
     splits: list[Literal["train", "val", "test"]] | None = None
 

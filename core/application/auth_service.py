@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 _YANDEX_OAUTH_MARKER = "oauth_yandex"
-_MIN_PASSWORD_LENGTH = 8
+_MIN_PASSWORD_LENGTH = 12
 _MAX_PASSWORD_LENGTH = 128
 _DUMMY_PASSWORD_HASH = hash_password("timing-padding")
 
@@ -90,18 +90,19 @@ class AuthService:
             verify_password(password if isinstance(password, str) else "", _DUMMY_PASSWORD_HASH)
             raise PermissionError("Неверный email или пароль")
 
-        if not user.password_hash or user.password_hash == _YANDEX_OAUTH_MARKER:
-            raise PermissionError(
-                "Этот аккаунт создан через Яндекс. Войдите через Яндекс ID."
-            )
-
-        if not verify_password(password if isinstance(password, str) else "", user.password_hash):
+        stored = user.password_hash or ""
+        plain = password if isinstance(password, str) else ""
+        if not stored or stored == _YANDEX_OAUTH_MARKER:
+            verify_password(plain, _DUMMY_PASSWORD_HASH)
             raise PermissionError("Неверный email или пароль")
 
-        if needs_rehash(user.password_hash):
+        if not verify_password(plain, stored):
+            raise PermissionError("Неверный email или пароль")
+
+        if needs_rehash(stored):
             self.users.update_password_hash(
                 user_id=user.id,
-                password_hash=hash_password(password),
+                password_hash=hash_password(plain),
             )
 
         return self._issue_session(user_id=user.id, email=user.email, name=user.name)
